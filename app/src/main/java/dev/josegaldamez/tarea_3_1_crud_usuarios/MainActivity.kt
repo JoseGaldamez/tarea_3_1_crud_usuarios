@@ -1,10 +1,17 @@
 package dev.josegaldamez.tarea_3_1_crud_usuarios
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,9 +28,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -39,8 +50,10 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -53,26 +66,63 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import com.google.firebase.crashlytics.FirebaseCrashlytics
 import dev.josegaldamez.tarea_3_1_crud_usuarios.ui.theme.Tarea_3_1_crud_usuariosTheme
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val viewModel by viewModels<EmployeesViewModel>()
+    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        ensureEmployeeNotificationChannel(this)
         setContent {
-            Tarea_3_1_crud_usuariosTheme { EmployeeDirectory(viewModel) }
+            Tarea_3_1_crud_usuariosTheme {
+                val uid = viewModel.sessionUid
+                if (uid == null) {
+                    AuthenticationScreen(viewModel)
+                } else {
+                    key(uid) { EmployeeDirectory(viewModel, ::manageNotifications) }
+                }
+            }
         }
+    }
+
+    private fun manageNotifications() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            val preferences = getPreferences(MODE_PRIVATE)
+            if (!preferences.getBoolean("notificacionesSolicitadas", false) ||
+                shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)
+            ) {
+                preferences.edit().putBoolean("notificacionesSolicitadas", true).apply()
+                notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                return
+            }
+        }
+        val settings = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+        } else {
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
+        }
+        startActivity(settings)
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun EmployeeDirectory(model: EmployeesViewModel) {
+private fun EmployeeDirectory(model: EmployeesViewModel, onManageNotifications: () -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
+    var menuOpen by remember { mutableStateOf(false) }
+    var confirmCrash by remember { mutableStateOf(false) }
     val editor = model.editor
     val snackbar = remember { SnackbarHostState() }
+    val noticesScope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
     LaunchedEffect(model) {
         model.notices.collect { snackbar.showSnackbar(it) }
@@ -88,7 +138,8 @@ private fun EmployeeDirectory(model: EmployeesViewModel) {
                         when {
                             editor == null -> "Empleados"
                             editor.id.isEmpty() -> "Nuevo empleado"
-                            else -> "Editar empleado"
+                            model.canEdit(editor) -> "Editar empleado"
+                            else -> "Ficha del empleado"
                         },
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.SemiBold
@@ -98,6 +149,49 @@ private fun EmployeeDirectory(model: EmployeesViewModel) {
                     if (editor != null) {
                         IconButton(onClick = model::closeEditor) {
                             Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Volver")
+                        }
+                    }
+                },
+                actions = {
+                    Box {
+                        IconButton(onClick = { menuOpen = true }, enabled = !model.authBusy) {
+                            Icon(Icons.Outlined.MoreVert, contentDescription = "Opciones de cuenta")
+                        }
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Notificaciones") },
+                                onClick = {
+                                    menuOpen = false
+                                    onManageNotifications()
+                                }
+                            )
+                            if (BuildConfig.DEBUG) {
+                                DropdownMenuItem(
+                                    text = { Text("Registrar error no fatal") },
+                                    onClick = {
+                                        menuOpen = false
+                                        val crashlytics = FirebaseCrashlytics.getInstance()
+                                        crashlytics.log("Prueba manual de Crashlytics: error no fatal")
+                                        crashlytics.recordException(IllegalStateException("Prueba no fatal del directorio"))
+                                        noticesScope.launch { snackbar.showSnackbar("Error de prueba registrado.") }
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Provocar fallo de prueba") },
+                                    onClick = {
+                                        menuOpen = false
+                                        confirmCrash = true
+                                    }
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = { Text("Cerrar sesión") },
+                                onClick = {
+                                    menuOpen = false
+                                    focus.clearFocus()
+                                    model.signOut()
+                                }
+                            )
                         }
                     }
                 }
@@ -115,7 +209,8 @@ private fun EmployeeDirectory(model: EmployeesViewModel) {
                 if (editor != null) {
                     EmployeeEditor(
                         employee = editor,
-                        pending = model.pending,
+                        canEdit = model.canEdit(editor),
+                        pending = model.pending || model.authBusy,
                         onSave = model::save,
                         onDelete = model::delete
                     )
@@ -126,7 +221,7 @@ private fun EmployeeDirectory(model: EmployeesViewModel) {
                         onQueryChange = { query = it },
                         connection = model.connection,
                         readError = model.readError,
-                        pending = model.pending,
+                        pending = model.pending || model.authBusy,
                         onRetry = model::retryLoading,
                         onCreate = {
                             focus.clearFocus()
@@ -140,6 +235,20 @@ private fun EmployeeDirectory(model: EmployeesViewModel) {
                 }
             }
         }
+    }
+    if (BuildConfig.DEBUG && confirmCrash) {
+        AlertDialog(
+            onDismissRequest = { confirmCrash = false },
+            title = { Text("¿Provocar un fallo de prueba?") },
+            text = { Text("La app se cerrará. Vuelve a abrirla para enviar el reporte a Crashlytics.") },
+            dismissButton = { TextButton(onClick = { confirmCrash = false }) { Text("Cancelar") } },
+            confirmButton = {
+                TextButton(onClick = {
+                    FirebaseCrashlytics.getInstance().log("Prueba manual de Crashlytics: fallo fatal")
+                    throw IllegalStateException("Fallo fatal de prueba del directorio")
+                }) { Text("Provocar fallo") }
+            }
+        )
     }
 }
 

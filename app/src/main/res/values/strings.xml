@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Directorio de empleados</string>
+    <string name="employee_notification_channel" translatable="false">empleados</string>
 </resources>

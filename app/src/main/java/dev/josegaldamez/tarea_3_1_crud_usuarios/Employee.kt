@@ -13,7 +13,8 @@ internal data class Employee(
     val correo: String = "",
     val telefono: String = "",
     val salario: Double? = null,
-    val fechaIngreso: String = ""
+    val fechaIngreso: String = "",
+    val uid: String = ""
 ) {
     val fullName: String
         get() = "$nombre $apellido".trim()
@@ -27,7 +28,8 @@ internal data class Employee(
         "correo" to correo,
         "telefono" to telefono,
         "salario" to salario,
-        "fechaIngreso" to fechaIngreso
+        "fechaIngreso" to fechaIngreso,
+        "uid" to uid
     )
 
     companion object {
@@ -47,7 +49,8 @@ internal data class Employee(
                     is String -> value.replace(',', '.').toDoubleOrNull()
                     else -> null
                 },
-                fechaIngreso = fields["fechaIngreso"] as? String ?: ""
+                fechaIngreso = fields["fechaIngreso"] as? String ?: "",
+                uid = fields["uid"] as? String ?: ""
             )
         }
     }

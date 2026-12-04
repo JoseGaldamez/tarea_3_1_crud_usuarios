@@ -1,0 +1,24 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "empleados": {
+      ".read": "auth != null",
+      "$empleadoId": {
+        ".write": "auth != null && ((!data.exists() && newData.child('uid').val() === auth.uid) || (data.child('uid').val() === auth.uid && (!newData.exists() || newData.child('uid').val() === auth.uid)))",
+        ".validate": "newData.hasChildren(['id', 'uid', 'nombre', 'apellido', 'puesto', 'departamento', 'correo', 'telefono', 'salario', 'fechaIngreso']) && newData.child('id').val() === $empleadoId && newData.child('nombre').isString() && newData.child('nombre').val().length <= 60 && newData.child('nombre').val().matches(/^.*\\S.*$/) && newData.child('correo').isString() && newData.child('correo').val().length <= 254 && newData.child('correo').val().matches(/^[a-z0-9_+%'-]+(\\.[a-z0-9_+%'-]+)*@[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*\\.[a-z]{2,63}$/i) && newData.child('salario').isNumber() && newData.child('salario').val() > 0"
+      }
+    },
+    "usuarios": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        "fcmTokens": {
+          "$instalacion": {
+            ".write": "auth != null && auth.uid === $uid",
+            ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 4096"
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,6 +1,5 @@
 package dev.josegaldamez.tarea_3_1_crud_usuarios
 
-import android.util.Patterns
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -80,6 +79,10 @@ private val sections = listOf(
 
 private val phonePattern = Regex("""\+?[0-9() .-]+""")
 private val salaryPattern = Regex("""[0-9]+(?:[.,][0-9]{1,2})?""")
+private val employeeEmailPattern = Regex(
+    """^[a-z0-9_+%'-]+(\.[a-z0-9_+%'-]+)*@[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*\.[a-z]{2,63}$""",
+    RegexOption.IGNORE_CASE
+)
 private val isoDatePattern = Regex("""[0-9]{4}-[0-9]{2}-[0-9]{2}""")
 
 private fun parseSalary(value: String): Double? =
@@ -89,12 +92,13 @@ private fun validate(field: Field, input: String): String? {
     val value = input.trim()
     return when {
         value.isBlank() -> "Completa este campo."
-        field == Field.EMAIL && !Patterns.EMAIL_ADDRESS.matcher(value).matches() ->
+        field == Field.FIRST_NAME && value.length > 60 -> "Usa hasta 60 caracteres."
+        field == Field.EMAIL && (value.length > 254 || !employeeEmailPattern.matches(value)) ->
             "Escribe un correo válido."
         field == Field.PHONE && (!phonePattern.matches(value) || value.count(Char::isDigit) !in 7..15) ->
             "Escribe un teléfono de 7 a 15 dígitos."
-        field == Field.SALARY && (!salaryPattern.matches(value) || parseSalary(value) == null) ->
-            "Escribe un monto desde 0, con hasta dos decimales."
+        field == Field.SALARY && (!salaryPattern.matches(value) || (parseSalary(value) ?: 0.0) <= 0) ->
+            "Escribe un monto mayor que cero, con hasta dos decimales."
         field == Field.HIRE_DATE && dateInMillis(value) == null ->
             "Selecciona una fecha válida."
         else -> null
@@ -104,6 +108,7 @@ private fun validate(field: Field, input: String): String? {
 @Composable
 internal fun EmployeeEditor(
     employee: Employee,
+    canEdit: Boolean,
     pending: Boolean,
     onSave: (Employee) -> Unit,
     onDelete: (Employee) -> Unit
@@ -141,6 +146,14 @@ internal fun EmployeeEditor(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    if (!canEdit) {
+                        Text(
+                            if (employee.uid.isEmpty()) "Ficha de solo lectura. Este registro aún no tiene propietario."
+                            else "Ficha de solo lectura. Solo su propietario puede modificarla.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
             sections.forEach { (title, fields) ->
@@ -157,7 +170,7 @@ internal fun EmployeeEditor(
                         val value = values[field.ordinal]
                         val error = errors[field]
                         if (field == Field.HIRE_DATE) {
-                            HireDateField(value, error, !pending, modifier) {
+                            HireDateField(value, error, canEdit, !pending, modifier) {
                                 focus.clearFocus()
                                 showCalendar = true
                             }
@@ -170,6 +183,7 @@ internal fun EmployeeEditor(
                                 modifier = modifier,
                                 label = { Text(field.label) },
                                 enabled = !pending,
+                                readOnly = !canEdit,
                                 singleLine = true,
                                 isError = error != null,
                                 supportingText = error?.let { message -> { Text(message) } },
@@ -185,7 +199,7 @@ internal fun EmployeeEditor(
                     }
                 }
             }
-            if (!creating) {
+            if (!creating && canEdit) {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 TextButton(
                     onClick = {
@@ -200,12 +214,9 @@ internal fun EmployeeEditor(
                 }
             }
         }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        Button(
-            enabled = !pending,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)
-                .heightIn(min = 52.dp),
-            onClick = {
+        if (canEdit) {
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            SaveEmployeeButton(creating, pending) {
                 focus.clearFocus()
                 submitCount++
                 if (Field.entries.none { validate(it, values[it.ordinal]) != null }) {
@@ -224,21 +235,10 @@ internal fun EmployeeEditor(
                     )
                 }
             }
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (pending) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                Text(
-                    when {
-                        pending -> "Sincronizando cambio…"
-                        creating -> "Registrar empleado"
-                        else -> "Guardar cambios"
-                    }
-                )
-            }
         }
     }
 
-    if (showCalendar) {
+    if (canEdit && showCalendar) {
         HireDatePicker(
             value = values[Field.HIRE_DATE.ordinal],
             onDismiss = { showCalendar = false },
@@ -248,7 +248,7 @@ internal fun EmployeeEditor(
             }
         )
     }
-    if (confirmDelete) {
+    if (canEdit && confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("¿Eliminar empleado?") },
@@ -270,7 +270,47 @@ internal fun EmployeeEditor(
 }
 
 @Composable
-private fun HireDateField(value: String, error: String?, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun SaveEmployeeButton(creating: Boolean, pending: Boolean, onClick: () -> Unit) {
+    Button(
+        enabled = !pending,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)
+            .heightIn(min = 52.dp),
+        onClick = onClick
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (pending) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+            Text(
+                when {
+                    pending -> "Sincronizando cambio…"
+                    creating -> "Registrar empleado"
+                    else -> "Guardar cambios"
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun HireDateField(
+    value: String,
+    error: String?,
+    canEdit: Boolean,
+    enabled: Boolean,
+    modifier: Modifier,
+    onClick: () -> Unit
+) {
+    val date = dateInMillis(value)?.let { dateFormat("dd/MM/yyyy").format(Date(it)) }
+    if (!canEdit) {
+        OutlinedTextField(
+            value = date.orEmpty(),
+            onValueChange = {},
+            label = { Text("Fecha de ingreso") },
+            modifier = modifier,
+            readOnly = true,
+            singleLine = true
+        )
+        return
+    }
     Column(modifier) {
         OutlinedButton(
             onClick = onClick,
@@ -285,9 +325,8 @@ private fun HireDateField(value: String, error: String?, enabled: Boolean, modif
             ) {
                 Column(Modifier.weight(1f)) {
                     Text("Fecha de ingreso", style = MaterialTheme.typography.labelLarge)
-                    val date = dateInMillis(value)
                     Text(
-                        date?.let { dateFormat("dd/MM/yyyy").format(Date(it)) } ?: "Seleccionar fecha",
+                        date ?: "Seleccionar fecha",
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }
