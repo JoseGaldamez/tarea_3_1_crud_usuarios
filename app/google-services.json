@@ -1,0 +1,30 @@
+{
+  "project_info": {
+    "project_number": "777430100546",
+    "firebase_url": "https://josedev-website-default-rtdb.firebaseio.com",
+    "project_id": "josedev-website",
+    "storage_bucket": "josedev-website.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:777430100546:android:83d7c7dfce3119df301bdb",
+        "android_client_info": {
+          "package_name": "dev.josegaldamez.tarea_3_1_crud_usuarios"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCiPb0Z0KT3q4eG4v0nI30ZBqtb_-D9E4k"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
